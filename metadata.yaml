@@ -1,5 +1,7 @@
 name: astrbot_plugin_galdb
 display_name: 月幕 Galgame 档案查询
-author: astrbot_plugin_galdb contributors
-desc: 通过两个 LLM 工具检索月幕 Galgame 档案、发行记录和资讯，支持发送主图。
+short_desc: 通过月幕 Galgame 查询游戏、角色、人物和厂商档案。
+desc: 提供两个 LLM 工具，支持游戏搜索、关联档案查询、厂商作品、发售日历、随机游戏、资讯与专栏，可按需发送主图。
 version: "0.1.0"
+author: cyilin36
+repo: https://github.com/cyilin36/astrbot_plugin_galdb
