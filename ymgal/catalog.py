@@ -58,6 +58,7 @@ class Catalog:
         if not isinstance(mode, str) or not isinstance(value, str):
             raise QueryError("mode 和 value 必须为字符串。")
         value = value.strip()
+        requested_id = None
         if mode in ("search", "exact"):
             if not value or len(value) > 95:
                 raise QueryError("请输入 1 至 95 个字符的游戏名或别名。")
@@ -70,10 +71,14 @@ class Catalog:
             data = await self.client.get(SEARCH, {"keyword": value, "mode": "accurate", "similarity": similarity})
             mode = "game"
         elif mode in ARCHIVE_KEYS:
-            data = await self.client.get("/open/archive", {ARCHIVE_KEYS[mode]: archive_id(value)})
+            requested_id = archive_id(value)
+            data = await self.client.get("/open/archive", {ARCHIVE_KEYS[mode]: requested_id})
         else:
             raise QueryError("lookup 模式应为 search、exact、game、character、person 或 organization。")
-        return views.archive(mode, data, page)
+        record = views.archive(mode, data, page)
+        if requested_id is not None and record['id'] != requested_id:
+            raise ValueError('unexpected archive ID')
+        return record
 
     async def browse(self, mode, value="", page=1):
         page = integer(page, "page", 1, 2**31 - 1)

@@ -1,4 +1,6 @@
 {
+  "enable_ymgal": {"description": "启用月幕 Galgame", "type": "bool", "hint": "优先查询月幕；关闭后不向月幕发送查询或认证请求。", "default": true},
+  "enable_vndb": {"description": "启用 VNDB", "type": "bool", "hint": "允许查询 VNDB 并补充月幕缺失资料；关闭后不访问 VNDB。", "default": true},
   "allow_images": {"description": "允许返回图片地址并按需发送图片", "type": "bool", "hint": "适用于月幕和 VNDB。默认开启，不按内容评级过滤；关闭后仅返回文字资料和条目链接。", "default": true},
   "client_id": {"description": "月幕客户端 ID", "type": "string", "hint": "仅用于月幕。与密钥同时留空时使用官方公共凭据。", "default": ""},
   "client_secret": {"description": "月幕客户端密钥", "type": "string", "hint": "仅在使用月幕专属客户端时与 ID 同时填写，请勿在对话中发送。", "default": ""}
