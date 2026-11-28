@@ -1,7 +1,7 @@
-name: astrbot_plugin_vndb
-display_name: VNDB 视觉小说查询
-short_desc: 通过 VNDB 查询视觉小说、角色、声优、制作人员和厂商。
-desc: 提供两个 LLM 工具，支持名称搜索、关联档案、发行版本、发售日历、评分榜和随机作品，可按需发送封面、角色图与游戏截图。
+name: astrbot_plugin_galdb
+display_name: 视觉小说查询插件
+short_desc: 通过月幕 Galgame 和 VNDB 查询视觉小说、角色、声优和厂商。
+desc: 提供档案查询与列表浏览两个工具，支持月幕资讯与专栏、VNDB 评分榜和发行版本，可按需发送主图及 VNDB 游戏截图。
 version: "0.1.0"
 author: cyilin36
 repo: https://github.com/cyilin36/astrbot_plugin_galdb

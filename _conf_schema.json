@@ -1,3 +1,5 @@
 {
-  "allow_images": {"description": "允许查询和发送 VNDB 封面、角色图与截图", "type": "bool", "hint": "默认开启，不按内容评级过滤。关闭后，工具仍返回档案资料与条目链接，但不返回或发送图片。", "default": true}
+  "allow_images": {"description": "允许返回图片地址并按需发送图片", "type": "bool", "hint": "适用于月幕和 VNDB。默认开启，不按内容评级过滤；关闭后仅返回文字资料和条目链接。", "default": true},
+  "client_id": {"description": "月幕客户端 ID", "type": "string", "hint": "仅用于月幕。与密钥同时留空时使用官方公共凭据。", "default": ""},
+  "client_secret": {"description": "月幕客户端密钥", "type": "string", "hint": "仅在使用月幕专属客户端时与 ID 同时填写，请勿在对话中发送。", "default": ""}
 }
