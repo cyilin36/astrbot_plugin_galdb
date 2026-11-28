@@ -1,0 +1,5 @@
+name: astrbot_plugin_galdb
+display_name: 月幕 Galgame 档案查询
+author: astrbot_plugin_galdb contributors
+desc: 通过两个 LLM 工具检索月幕 Galgame 档案、发行记录和资讯，支持发送主图。
+version: "0.1.0"

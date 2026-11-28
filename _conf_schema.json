@@ -1,0 +1,5 @@
+{
+  "client_id": {"description": "月幕 Client ID", "type": "string", "hint": "与密钥同时留空时使用月幕官方公共凭证。", "default": ""},
+  "client_secret": {"description": "月幕 Client Secret", "type": "string", "hint": "仅填写专属凭证，不要向对话或日志披露。", "default": ""},
+  "allow_images": {"description": "允许按需向会话发送档案或文章主图", "type": "bool", "default": true}
+}
