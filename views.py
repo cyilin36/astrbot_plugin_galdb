@@ -1,230 +1,183 @@
-"""Read-only, bounded projections of YMGal's public archive and topic data."""
-
-from __future__ import annotations
+"""Bounded, read-only projections of VNDB Kana responses."""
 
 import re
 from urllib.parse import urlsplit
 
 
-_SITE = "https://www.ymgal.games"
-_IMAGE_HOSTS = frozenset({"store.ymgal.games", "cdn.ymgal.games"})
-# (response wrapper, primary key, public archive URL prefix)
-_ARCHIVES = {
-    "game": ("game", "gid", "ga"),
-    "organization": ("org", "orgId", "oa"),
-    "character": ("character", "cid", "ca"),
-    "person": ("person", "pid", "pa"),
-}
-_PAGE_SIZE = 4
-_MAX_ROWS = 20  # Maximum search page size; other list endpoints are paged by the caller.
-_MAX_ID = 2**63 - 1
-
-
-def _object(value, field):
-    if not isinstance(value, dict):
-        raise ValueError(f"{field} must be an object")
-    return value
-
-
-def _get(obj, key, *aliases):
-    for name in (key, *aliases):
-        snake = re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
-        for spelling in (name, snake):
-            value = obj.get(spelling)
-            if value is not None and value != "":
-                return value
-    return None
-
-
-def _text(value, limit):
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError("expected a text field")
-    value = value.strip()
-    return value[: limit - 1] + "…" if len(value) > limit else value or None
-
-
-def _id(value):
-    if value is None:
-        return None
-    if type(value) is int and 0 <= value <= _MAX_ID:
-        return str(value)
-    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,19}", value):
-        number = int(value)
-        if number <= _MAX_ID:
-            return str(number)
-    raise ValueError("expected a non-negative int64 ID")
-
-
-def _link(value, *, hosts=None, limit=512):
-    """Do not allow URL parsers to disagree on the authority of a returned URL."""
-    if not isinstance(value, str) or not 0 < len(value) <= limit:
-        return None
-    if "\\" in value or any(ch.isspace() or not ch.isprintable() for ch in value):
-        return None
-    try:
-        url = urlsplit(value)
-        if not url.hostname or url.username is not None or url.password is not None:
-            return None
-        if hosts is not None:
-            if (url.scheme != "https" or url.hostname not in hosts
-                    or url.netloc.lower() not in (url.hostname, url.hostname + ":443")
-                    or not url.path.strip("/")):
-                return None
-        elif url.scheme not in {"http", "https"} or url.port == 0:
-            return None
-    except ValueError:
-        return None
-    return value
+PREFIXES = {"game": "v", "organization": "p", "person": "s", "character": "c", "release": "r"}
+_SCREEN_PAGE = 3
+_RELATION_PAGE = 5
+_SPOILER = re.compile(r"\[(/?)spoiler(?:=[^\]]*)?\]", re.I)
 
 
 def safe_image(url: object) -> str | None:
-    """Normalize the relative cover path returned by random-game as well as CDN URLs."""
-    if isinstance(url, str) and re.fullmatch(
-        r"/?archive/main/[A-Fa-f0-9]{2}/[A-Fa-f0-9]{32}\.(?:webp|jpg|jpeg|png|gif)", url
-    ):
-        url = "https://cdn.ymgal.games/" + url.lstrip("/")
-    return _link(url, hosts=_IMAGE_HOSTS, limit=1024)
+    """Accept only absolute, credential-free URLs on VNDB's official image CDN."""
+    if not isinstance(url, str) or len(url) > 512 or "\\" in url:
+        return None
+    if any(ch.isspace() or not ch.isprintable() for ch in url):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if (parts.scheme == "https" and parts.netloc.lower() in {"t.vndb.org", "t.vndb.org:443"}
+            and parts.path.strip("/")):
+        return url
+    return None
 
 
-def _fields(source, *keys, limit=100):
-    result = {}
-    for key in keys:
-        value = _get(source, key)
+def _text(value, limit=160):
+    if not isinstance(value, str):
+        raise ValueError("invalid text field")
+    # Hide nested spoilers; a missing closing tag hides the rest of the string.
+    if "[spoiler" in value.lower():
+        chunks, depth, pos = [], 0, 0
+        for match in _SPOILER.finditer(value):
+            if not depth:
+                chunks.append(value[pos:match.start()])
+            if match[1]:
+                depth = max(0, depth - 1)
+            else:
+                depth += 1
+            pos = match.end()
+        if not depth:
+            chunks.append(value[pos:])
+        value = "".join(chunks)
+    value = value.strip()
+    return value[:limit - 1] + "…" if len(value) > limit else value
+
+
+def _object(obj):
+    if not isinstance(obj, dict):
+        raise ValueError("expected a VNDB record")
+    return obj
+
+
+def _array(obj, key):
+    value = obj.get(key, [])
+    if not isinstance(value, list):
+        raise ValueError(f"expected a list in {key}")
+    return value
+
+
+def _scalars(obj, keys, limit=120):
+    record = {}
+    for key in keys.split():
+        value = _object(obj).get(key)
         if value is None:
             continue
-        if key in {"publisher", "author", "developerId", "orgId", "sid", "pid", "cid", "cvId", "id"}:
-            value = _id(value)
-        elif isinstance(value, str):
+        if isinstance(value, str):
             value = _text(value, limit)
-        elif type(value) not in (bool, int, float):
-            raise ValueError(f"{key} must be a scalar")
-        if value is not None:
-            result[key] = value
-    return result
-
-
-def _base(obj, kind, key, *aliases):
-    identifier = _id(_get(obj, key, *aliases))
-    name = _text(_get(obj, "title" if kind == "topic" else "name", "chineseName"), 140)
-    if identifier is None or not name:
-        raise ValueError(f"{kind} is missing an ID or name")
-    if kind == "topic":
-        url = _link(_get(obj, "topicUrl"), hosts={"www.ymgal.games"}) or f"{_SITE}/co/article/{identifier}"
-    else:
-        url = f"{_SITE}/{_ARCHIVES[kind][2]}{identifier}"
-    return {"id": identifier, "name": name, "url": url, "mainImg": safe_image(_get(obj, "mainImg"))}
-
-
-def _mapped(mapping, identifier):
-    if identifier is None:
-        return None
-    entry = mapping.get(identifier, mapping.get(int(identifier)))
-    if entry is None:
-        return None
-    return _text(_get(_object(entry, "mapping entry"), "name", "chineseName"), 100)
-
-
-def _relation(section, obj, cids, pids):
-    if section == "extensionName":
-        return _fields(obj, "name", "type", "desc")
-    if section == "moreEntry":
-        return _fields(obj, "key", "value", limit=180)
-    if section == "website":
-        record = _fields(obj, "title")
-        url = _link(_get(obj, "link"))
-        if url:
-            record["link"] = url
-        return record
-    if section == "releases":
-        record = _fields(obj, "id", "releaseName", "platform", "releaseDate", "releaseLanguage", "restrictionLevel", "country")
-        url = _link(_get(obj, "relatedLink"))
-        if url:
-            record["relatedLink"] = url
-        return record
-    if section == "staff":
-        record = _fields(obj, "sid", "pid", "empName", "jobName")
-        desc = _text(_get(obj, "empDesc", "desc"), 160)
-        if desc:
-            record["empDesc"] = desc
-        name = _mapped(pids, record.get("pid"))
-        if name:
-            record["personName"] = name
-        return record
-    record = _fields(obj, "cid", "characterPosition")
-    cv_id = _id(_get(obj, "cvId", "cvid"))
-    if cv_id is not None:
-        record["cvId"] = cv_id
-    for key, name in (("name", _mapped(cids, record.get("cid"))), ("cvName", _mapped(pids, cv_id))):
-        if name:
-            record[key] = name
+        elif type(value) not in (int, float, bool):
+            raise ValueError(f"expected a scalar in {key}")
+        record[key] = value
     return record
 
 
-def archive(kind: str, data: dict, page: int = 1) -> dict:
-    """Project one business data object; page each relation independently, from 1."""
-    if not isinstance(kind, str) or kind not in _ARCHIVES:
-        raise ValueError("unknown archive kind")
-    if type(page) is not int or page < 1:
-        raise ValueError("page must be a positive integer")
-    wrapper, key, _ = _ARCHIVES[kind]
-    data = _object(data, "data")
-    obj = _object(_get(data, wrapper, kind), wrapper)
-    result = _base(obj, kind, key)
-    result.update(_fields(obj, "chineseName", "state", "weights", "publishVersion", "publishTime", "publisher", "freeze"))
-    intro = _text(_get(obj, "introduction"), 1200)
-    if intro:
-        result["introduction"] = intro
-    specific = {
-        "game": ("developerId", "orgName", "releaseDate", "haveChinese", "restricted", "typeDesc", "country"),
-        "organization": ("country", "birthday"), "character": ("birthday", "gender"),
-        "person": ("country", "birthday", "gender"),
-    }
-    result.update(_fields(obj, *specific[kind]))
-    sections = ["extensionName", "moreEntry", "website"]
-    cids, pids = {}, {}
+def _image(value):
+    return safe_image(value.get("url")) if isinstance(value, dict) else None
+
+
+_SUMMARY = {
+    "game": "alttitle released olang rating votecount", "release": "alttitle released minage",
+    "organization": "original lang type", "person": "original lang gender ismain", "character": "original",
+}
+_DETAILS = {
+    "game": "devstatus length length_minutes length_votes average", "release": "patch official freeware has_ero voiced engine",
+    "person": "", "organization": "", "character": "age blood_type height weight",
+}
+# Field lists also serve as output allowlists for nested records. No source objects escape.
+_GROUPS = {
+    "game": {"titles": "lang title latin official main", "aliases": None, "developers": "id name original",
+             "tags": "id name rating", "relations": "id title relation relation_official",
+             "staff": "id name original role", "va": "voice"},
+    "release": {"languages": "lang title mtl main", "producers": "id name developer publisher",
+                "vns": "id title rtype", "media": "medium qty"},
+    "character": {"aliases": None, "traits": "id group_name name", "vns": "id title role"},
+    "person": {"aliases": "name latin ismain"}, "organization": {"aliases": None},
+}
+
+
+def summary(kind, obj, *, images=False):
+    key = "title" if kind in ("game", "release") else "name"
+    identifier = _object(obj).get("id")
+    if not isinstance(identifier, str) or not re.fullmatch(PREFIXES[kind] + r"[1-9][0-9]{0,9}", identifier):
+        raise ValueError("invalid VNDB identifier")
+    name = _text(obj.get(key))
+    if not name:
+        raise ValueError("missing VNDB name")
+    record = {"id": identifier, "name": name, "url": f"https://vndb.org/{identifier}"}
+    record.update(_scalars(obj, _SUMMARY[kind]))
+    if kind in ("game", "release"):
+        record["platforms"] = [_text(item, 24) for item in _array(obj, "platforms")[:20]]
     if kind == "game":
-        sections += ["characters", "staff", "releases"]
-        cids = _object(data.get("cidMapping", data.get("cid_mapping", {})), "cidMapping")
-        pids = _object(data.get("pidMapping", data.get("pid_mapping", {})), "pidMapping")
+        record["languages"] = [_text(item, 12) for item in _array(obj, "languages")[:40]]
+        localized = {item["lang"]: _text(item["title"]) for item in _array(obj, "titles")
+                     if _object(item).get("lang") in ("zh-Hans", "zh-Hant", "zh") and item.get("title")}
+        record["chineseName"] = next((localized[lang] for lang in ("zh-Hans", "zh-Hant", "zh") if localized.get(lang)), name)
+    if kind == "release":
+        record["languages"] = [_text(_object(item)["lang"], 12) for item in _array(obj, "languages")[:40]
+                               if _object(item).get("lang")]
+    if images:
+        cover = _image(obj.get("image"))
+        if kind == "release":
+            cover = next((url for item in _array(obj, "images") if _object(item).get("type") in {"pkgfront", "dig"}
+                          and (url := _image(item))), None)
+        record["mainImg"] = cover
+    return record
+
+
+def _nonspoiler(obj):
+    level = _object(obj).get("spoiler")
+    return type(level) is int and level == 0 and not obj.get("lie")
+
+
+def cast_roles(obj, game_id):
+    """Only reveal this character's confirmed, non-spoiler roles in this VN."""
+    return sorted({_text(item["role"], 20) for item in _array(obj, "vns")
+                   if _nonspoiler(item) and item.get("id") == game_id and item.get("role")})
+
+
+def detail(kind, obj, page):
+    result = summary(kind, obj, images=True)
+    result.update(_scalars(obj, _DETAILS[kind]))
+    for field in ("notes", "description"):
+        if obj.get(field):
+            result[field] = _text(obj[field], 1200)
+    if kind == "character":
+        for field in ("sex", "gender"):
+            values = obj.get(field) or []
+            if isinstance(values, list) and values and isinstance(values[0], str):
+                result[field] = _text(values[0], 16)  # Index 1 contains the spoiler identity.
+        if obj.get("birthday") is not None:
+            birthday = _array(obj, "birthday")
+            if len(birthday) == 2 and all(type(n) is int for n in birthday):
+                result["birthday"] = birthday[:]
     totals = {}
-    start = (page - 1) * _PAGE_SIZE
-    for section in sections:
-        items = _get(obj, section)
-        if items is None:
-            items = []
-        if not isinstance(items, list):
-            raise ValueError(f"{section} must be an array")
-        totals[section] = len(items)
-        result[section] = [_relation(section, _object(item, section), cids, pids)
-                           for item in items[start:start + _PAGE_SIZE]]
-    total_pages = max(1, (max(totals.values()) + _PAGE_SIZE - 1) // _PAGE_SIZE)
-    if page > total_pages:
-        raise ValueError(f"page exceeds {total_pages}")
-    result["pagination"] = {"page": page, "pageSize": _PAGE_SIZE, "totalPages": total_pages,
-                            "hasNext": page < total_pages, "totals": totals}
-    return result
-
-
-def rows(kind: str, items: list) -> list[dict]:
-    """Project an already-paged game or topic list without silently dropping rows."""
-    if kind not in ("game", "topic") or not isinstance(items, list) or len(items) > _MAX_ROWS:
-        raise ValueError("expected a game or topic page of at most 20 rows")
-    output = []
-    for item in items:
-        obj = _object(item, "row")
-        if kind == "game":
-            record = _base(obj, kind, "gid", "id")
-            record.update(_fields(obj, "chineseName", "orgName", "releaseDate", "restricted", "haveChinese", "state", "score"))
-            org = _id(_get(obj, "orgId", "developerId"))
-            if org is not None:
-                record["orgId"] = org
+    pages = 1
+    for group, fields in _GROUPS[kind].items():
+        values = _array(obj, group)
+        if group in ("tags", "traits") or (kind, group) == ("character", "vns"):
+            values = [item for item in values if _nonspoiler(item)]
+        totals[group] = len(values)
+        pages = max(pages, (len(values) + _RELATION_PAGE - 1) // _RELATION_PAGE)
+        start = (page - 1) * _RELATION_PAGE
+        selection = values[start:start + _RELATION_PAGE]
+        if fields == "voice":
+            result[group] = [{key: _scalars(_object(item).get(key), "id name original")
+                              for key in ("character", "staff")} for item in selection]
+        elif fields is None:
+            result[group] = [_text(item) for item in selection]
         else:
-            record = _base(obj, kind, "topicId", "id")
-            record.update(_fields(obj, "author", "createAt", "topicCategory", "publishTime", "views", "replyNum", "likesNum", "favoritesNum"))
-            intro = _text(_get(obj, "introduction"), 300)
-            if intro:
-                record["introduction"] = intro
-        output.append(record)
-    return output
+            result[group] = [_scalars(item, fields) for item in selection]
+    if kind == "game":
+        shots = [url for entry in _array(obj, "screenshots") if (url := _image(entry))]
+        totals["screenshots"] = len(shots)
+        pages = max(pages, (len(shots) + _SCREEN_PAGE - 1) // _SCREEN_PAGE)
+        start = (page - 1) * _SCREEN_PAGE
+        result["screenshots"] = shots[start:start + _SCREEN_PAGE]
+    if page > pages:
+        raise ValueError("detail page out of range")
+    result["pagination"] = {"page": page, "totalPages": pages, "hasNext": page < pages,
+                            "relationPageSize": _RELATION_PAGE, "screenshotPageSize": _SCREEN_PAGE, "totals": totals}
+    return result
