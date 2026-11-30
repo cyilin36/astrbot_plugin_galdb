@@ -59,7 +59,7 @@ class GaldbPlugin(Star):
         Args:
             mode(string): 普通游戏查询用 game，名称唯一可取详情和补充；search 只列游戏候选，exact 近似定位。character 角色、person 声优或制作人员、organization 厂商、release 发行版本。
             value(string): game 填游戏名或档案 ID；月幕 search/exact 填游戏名，其他月幕档案填数字 ID；VNDB 填名称或 v/c/s/p/r 前缀 ID。不猜 ID。
-            page(number): 从 1 开始；VNDB 游戏截图每页至多三张。
+            page(number): 从 1 开始；VNDB 游戏截图在详情首页一次返回。
             image(string): 默认 none；用户索图时 cover 发主图，screenshots 仅发 VNDB 游戏截图。
             source(string): 默认 auto：优先月幕，未命中或请求失败可回退 VNDB；按月幕 ID 查详情时仍用 auto 才可补充。续翻候选列表请指定上一页实际来源。显式 ymgal 或 vndb 只查该站；关闭的站点不可用。
             similarity(number): 月幕 exact 的相似度阈值，50 至 99，默认 90。
@@ -75,7 +75,7 @@ class GaldbPlugin(Star):
             mode(string): 两站共有 organization 厂商作品、releases 发售日历、random 随机游戏。月幕支持 news 资讯、column 专栏；VNDB 支持 characters 角色表、versions 版本表、rating 评分榜。
             value(string): organization 填所选站点的厂商 ID；characters/versions 填 VNDB 游戏 ID；releases 填 YYYY-MM-DD..YYYY-MM-DD（最多 50 天）；random 填 1 至 10 或留空；rating 可填语言代码；news/column 留空。
             page(number): 页号，从 1 开始；random 只支持第一页。
-            image(string): 默认 none；用户索图时填 cover，最多发送三张主图。游戏截图请用 galdb_lookup。
+            image(string): 默认 none；用户索图时填 cover，发送当前页全部可用主图。游戏截图请用 galdb_lookup。
             source(string): 默认 auto：共同能力优先月幕，首页无结果或不可用时尝试 VNDB；独有能力和站点 ID 仅走对应站。显式 ymgal 或 vndb 不回退。翻页指定上一页实际来源。
         """
         return await self._run(event, mode, value, page, image, source, lookup=False)
@@ -163,7 +163,7 @@ class GaldbPlugin(Star):
 
     @staticmethod
     async def _send_images(event, urls, validate):
-        selected = list(dict.fromkeys(url for item in urls if (url := validate(item))))[:3]
+        selected = list(dict.fromkeys(url for item in urls if (url := validate(item))))
         if not selected:
             return '当前页没有可发送的图片。'
         try:

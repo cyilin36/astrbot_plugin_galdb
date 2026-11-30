@@ -111,7 +111,7 @@ def _missing(mode, primary, detail):
         if key == "mainImg":
             value = safe_image(value)
         if key == "screenshots":
-            value = [url for url in value if safe_image(url)][:3] if isinstance(value, list) else None
+            value = [url for url in value if safe_image(url)] if isinstance(value, list) else None
         if _present(value):
             fields[key] = deepcopy(value)
     return fields

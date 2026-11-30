@@ -5,7 +5,6 @@ from urllib.parse import urlsplit
 
 
 PREFIXES = {"game": "v", "organization": "p", "person": "s", "character": "c", "release": "r"}
-_SCREEN_PAGE = 3
 _RELATION_PAGE = 5
 _SPOILER = re.compile(r"\[(/?)spoiler(?:=[^\]]*)?\]", re.I)
 
@@ -173,11 +172,9 @@ def detail(kind, obj, page):
     if kind == "game":
         shots = [url for entry in _array(obj, "screenshots") if (url := _image(entry))]
         totals["screenshots"] = len(shots)
-        pages = max(pages, (len(shots) + _SCREEN_PAGE - 1) // _SCREEN_PAGE)
-        start = (page - 1) * _SCREEN_PAGE
-        result["screenshots"] = shots[start:start + _SCREEN_PAGE]
+        result["screenshots"] = shots if page == 1 else []
     if page > pages:
         raise ValueError("detail page out of range")
     result["pagination"] = {"page": page, "totalPages": pages, "hasNext": page < pages,
-                            "relationPageSize": _RELATION_PAGE, "screenshotPageSize": _SCREEN_PAGE, "totals": totals}
+                            "relationPageSize": _RELATION_PAGE, "totals": totals}
     return result
